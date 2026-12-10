@@ -42,7 +42,7 @@ export default function LandingPage() {
           
           <div style={{ background: '#f8f9fa', padding: '2rem', borderRadius: '8px', width: '280px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
             <h3 style={{ fontSize: '1.3rem', marginBottom: '1rem', color: '#007bff' }}>Wide Selection</h3>
-            <p style={{ fontSize: '0.95rem', color: '#666' }}>Choose from a massive fleet of high-performance cars and diverse bicycles tailored for your needs.</p>
+            <p style={{ fontSize: '0.95rem', color: '#666' }}>Choose from a massive fleet of high-performance cars, premium motorbikes, and scooters tailored for your needs.</p>
           </div>
 
           <div style={{ background: '#f8f9fa', padding: '2rem', borderRadius: '8px', width: '280px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>

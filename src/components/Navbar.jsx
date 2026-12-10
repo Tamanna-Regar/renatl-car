@@ -1,73 +1,116 @@
-import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
 
 export default function Navbar() {
   const navigate = useNavigate();
-  const isLoggedIn = localStorage.getItem('isLoggedIn') === 'true';
-  const userRole = localStorage.getItem('role') || '';
-  const userData = JSON.parse(localStorage.getItem('user') || '{}');
-  const userName = userData.name || userData.email || 'User';
+
+  const readAuthState = () => {
+    try {
+      const hasToken = Boolean(localStorage.getItem('accessToken'));
+      const rawLoggedIn = localStorage.getItem('isLoggedIn') === 'true';
+      if (rawLoggedIn && !hasToken) {
+        localStorage.removeItem('isLoggedIn');
+      }
+      const isLoggedIn = rawLoggedIn && hasToken;
+      const userRole = localStorage.getItem('role') || '';
+      const userData = JSON.parse(localStorage.getItem('user') || '{}');
+      return {
+        isLoggedIn,
+        userRole,
+        userName: userData.name || userData.email || 'User',
+      };
+    } catch (_) {
+      return { isLoggedIn: false, userRole: '', userName: 'User' };
+    }
+  };
+
+  const [auth, setAuth] = useState(readAuthState);
+
+  useEffect(() => {
+    const syncAuth = () => {
+      setAuth(readAuthState());
+    };
+
+    window.addEventListener('storage', syncAuth);
+    window.addEventListener('authChanged', syncAuth);
+    return () => {
+      window.removeEventListener('storage', syncAuth);
+      window.removeEventListener('authChanged', syncAuth);
+    };
+  }, []);
 
   const handleLogout = () => {
     localStorage.removeItem('isLoggedIn');
     localStorage.removeItem('role');
     localStorage.removeItem('user');
+    localStorage.removeItem('accessToken');
+    setAuth({ isLoggedIn: false, userRole: '', userName: 'User' });
+    window.dispatchEvent(new Event('storage'));
     navigate('/login');
   };
 
-  const [isDarkTheme, setIsDarkTheme] = React.useState(() => {
-    const saved = localStorage.getItem('appTheme');
-    return saved !== 'light'; // default dark
-  });
-
-  const toggleTheme = () => {
-    const newTheme = !isDarkTheme;
-    setIsDarkTheme(newTheme);
-    localStorage.setItem('appTheme', newTheme ? 'dark' : 'light');
-    document.body.className = newTheme ? 'dark-theme' : 'light-theme';
-  };
-
-  React.useEffect(() => {
-    document.body.className = isDarkTheme ? 'dark-theme' : 'light-theme';
-  }, [isDarkTheme]);
+  const navLinkClass = ({ isActive }) =>
+    `site-nav-link ${isActive ? 'site-nav-link-active' : ''}`;
 
   return (
     <nav className="site-nav">
       <div className="site-nav-inner">
-      <div className="site-nav-brand">
-        <Link to="/">
-          <div className="site-nav-logo">🚗</div>
-          <h2 className="site-nav-title">RIDE EASY</h2>
-        </Link>
-      </div>
+        {/* BRAND LOGO */}
+        <div className="site-nav-brand">
+          <Link to="/">
+            <div className="site-nav-logo">🚗</div>
+            <h2 className="site-nav-title">Ride Easy</h2>
+          </Link>
+        </div>
 
-      <div className="site-nav-links">
-        <Link to="/cars">Cars</Link>
-        <Link to="/bikes">Bikes</Link>
-        
-        {isLoggedIn ? (
-          <>
-            <button className="site-nav-theme" onClick={toggleTheme} title="Toggle Theme">
-              {isDarkTheme ? '☀️' : '🌙'}
-            </button>
-            <Link to="/wallet">Wallet</Link>
-            <Link to="/my-bookings">My Bookings</Link>
-            <Link to="/profile">Profile</Link>
-            {userRole === 'admin' && (
-              <Link to="/admin" className="site-nav-user">Admin Dashboard</Link>
-            )}
-            <span className="site-nav-user">Hi, {userName}</span>
-            <button className="site-nav-action site-nav-logout" onClick={handleLogout}>
-              Logout
-            </button>
-          </>
-        ) : (
-          <>
-            <Link to="/login" className="site-nav-action site-nav-login">Login</Link>
-            <Link to="/register" className="site-nav-action site-nav-register">Register</Link>
-          </>
-        )}
-      </div>
+        {/* NAVIGATION LINKS */}
+        <div className="site-nav-links">
+          <NavLink to="/" end className={navLinkClass}>
+            Home
+          </NavLink>
+          <NavLink to="/cars" className={navLinkClass}>
+            Cars
+          </NavLink>
+          <NavLink to="/bikes" className={navLinkClass}>
+            Bikes
+          </NavLink>
+
+          {auth.isLoggedIn ? (
+            <>
+              <NavLink to="/wallet" className={navLinkClass}>
+                💳 Wallet
+              </NavLink>
+              <NavLink to="/my-bookings" className={navLinkClass}>
+                📋 Bookings
+              </NavLink>
+              <NavLink to="/profile" className={navLinkClass}>
+                👤 Profile
+              </NavLink>
+              {auth.userRole === 'admin' && (
+                <NavLink to="/admin" className="site-nav-admin">
+                  🛡️ Admin Dashboard
+                </NavLink>
+              )}
+              <span className="site-nav-user">Hi, {auth.userName}</span>
+              <button
+                className="site-nav-action site-nav-logout"
+                onClick={handleLogout}
+                type="button"
+              >
+                Logout
+              </button>
+            </>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Link to="/login" className="site-nav-action site-nav-login">
+                Login
+              </Link>
+              <Link to="/register" className="site-nav-action site-nav-register">
+                Register
+              </Link>
+            </div>
+          )}
+        </div>
       </div>
     </nav>
   );

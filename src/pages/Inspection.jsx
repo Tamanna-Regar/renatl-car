@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import API_BASE_URL from '../config/api';
 
-const API_URL = 'https://renatl-car-ie8p.onrender.com';
+const API_URL = API_BASE_URL;
 
 export default function Inspection() {
   const { bookingId } = useParams();
@@ -77,7 +78,12 @@ export default function Inspection() {
       for (const file of files) {
         const formData = new FormData();
         formData.append('file', file);
-        const response = await fetch(`${API_URL}/api/uploads`, { method: 'POST', body: formData });
+        const token = localStorage.getItem('accessToken') || '';
+        const response = await fetch(`${API_URL}/api/uploads`, {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: formData,
+        });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || 'Photo upload failed.');
         uploaded.push(`${API_URL}${data.url}`);

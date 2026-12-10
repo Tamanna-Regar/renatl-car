@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import API_BASE_URL from '../config/api';
 
 const FALLBACK_IMAGE =
   'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=800&q=80';
@@ -15,9 +16,8 @@ const readJSON = (key, fallback) => {
 };
 
 export default function Profile() {
-  const navigate = useNavigate();
-
   const [user, setUser] = useState({});
+  const [uploadingId, setUploadingId] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -50,22 +50,70 @@ export default function Profile() {
 
     if (storedUser?.email) {
       try {
-        const res = await fetch(`${'https://renatl-car-ie8p.onrender.com'}/api/users/${encodeURIComponent(storedUser.email)}/verification`);
+        const token = localStorage.getItem('accessToken') || '';
+        const res = await fetch(`${API_BASE_URL}/api/users/${encodeURIComponent(storedUser.email)}/verification`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
         const data = await res.json();
         if (data.success && data.verificationStatus) {
           setVerificationStatus(data.verificationStatus);
-          const normalizedUser = { ...storedUser, verificationStatus: data.verificationStatus, docStatus: data.verificationStatus, documentUrl: data.documentUrl || storedUser.documentUrl || '' };
+          const normalizedUser = {
+            ...storedUser,
+            name: data.name || storedUser.name || '',
+            phone: data.phone || storedUser.phone || '',
+            address: data.address || storedUser.address || '',
+            verificationStatus: data.verificationStatus,
+            docStatus: data.verificationStatus,
+            documentUrl: data.documentUrl || storedUser.documentUrl || '',
+          };
           setUser(normalizedUser);
           localStorage.setItem('user', JSON.stringify(normalizedUser));
-          setFormData((prev) => ({ ...prev, documentUrl: data.documentUrl || prev.documentUrl }));
+          setFormData((prev) => ({
+            ...prev,
+            name: normalizedUser.name || prev.name,
+            phone: normalizedUser.phone || prev.phone,
+            address: normalizedUser.address || prev.address,
+            documentUrl: normalizedUser.documentUrl || prev.documentUrl,
+          }));
         }
       } catch (error) {
         console.error('Verification fetch failed:', error);
       }
     }
 
+    const userEmail = String(storedUser?.email || '').trim().toLowerCase();
+    const scopedBookings = userEmail ? readJSON(`userBookings_${userEmail}`, []) : [];
     const allBookings = readJSON('allBookings', []);
     const userBookings = readJSON('userBookings', []);
+
+    let backendBookings = [];
+    if (userEmail) {
+      try {
+        const token = localStorage.getItem('accessToken') || '';
+        if (token) {
+          const bRes = await fetch(`${API_BASE_URL}/api/users/${encodeURIComponent(userEmail)}/bookings`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (bRes.ok) {
+            const bData = await bRes.json();
+            if (Array.isArray(bData?.bookings)) {
+              backendBookings = bData.bookings.map((b) => ({
+                ...b,
+                id: b.booking_id || b.id,
+                bookingId: b.booking_id || b.id,
+                vehicleName: b.vehicle_name || b.vehicleName,
+                vehicleType: b.vehicle_type || b.vehicleType,
+                startDate: b.start_date || b.startDate,
+                endDate: b.end_date || b.endDate,
+                totalAmount: b.total_price ?? b.totalAmount,
+                userEmail: b.user_email || b.userEmail,
+                userName: b.user_name || b.userName,
+              }));
+            }
+          }
+        }
+      } catch (_) {}
+    }
 
     const currentIdentifier = String(
       storedUser?.email ||
@@ -76,19 +124,21 @@ export default function Profile() {
       .trim()
       .toLowerCase();
 
-    const combinedBookings = [...userBookings, ...allBookings];
+    const combinedBookings = [...backendBookings, ...scopedBookings, ...userBookings, ...allBookings];
 
     // Remove duplicate bookings
     const uniqueBookings = combinedBookings.filter(
       (booking, index, array) => {
-        const bookingKey = booking?.id
-          ? `id-${booking.id}`
+        const resolvedId = booking?.bookingId || booking?.booking_id || booking?.id;
+        const bookingKey = resolvedId
+          ? `id-${resolvedId}`
           : `${booking?.vehicleName || 'vehicle'}-${booking?.startDate || ''}-${booking?.endDate || ''}-${booking?.userEmail || ''}`;
 
         return (
           array.findIndex((item) => {
-            const itemKey = item?.id
-              ? `id-${item.id}`
+            const itemId = item?.bookingId || item?.booking_id || item?.id;
+            const itemKey = itemId
+              ? `id-${itemId}`
               : `${item?.vehicleName || 'vehicle'}-${item?.startDate || ''}-${item?.endDate || ''}-${item?.userEmail || ''}`;
 
             return itemKey === bookingKey;
@@ -150,13 +200,14 @@ export default function Profile() {
         ).toLowerCase() === 'confirmed'
     ).length;
 
-    const pending = bookings.filter(
-      (booking) =>
+    const pending = bookings.filter((booking) =>
+      ['pending', 'pending payment', 'payment received'].includes(
         String(
           booking?.status ||
             booking?.bookingDetails?.status ||
             ''
-        ).toLowerCase() === 'pending'
+        ).toLowerCase()
+      )
     ).length;
 
     const cancelled = bookings.filter((booking) =>
@@ -201,6 +252,33 @@ export default function Profile() {
     setMessage('');
   };
 
+  // UPLOAD ID DOCUMENT FILE
+  const handleDocumentUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingId(true);
+    setMessage('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const token = localStorage.getItem('accessToken') || '';
+      const res = await fetch(`${API_BASE_URL}/api/uploads`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Upload failed.');
+      setFormData((prev) => ({ ...prev, documentUrl: `${API_BASE_URL}${data.url}` }));
+      setMessage('ID photo uploaded — click Save Profile to submit for verification.');
+    } catch (err) {
+      setMessage(err.message || 'Unable to upload ID document.');
+    } finally {
+      setUploadingId(false);
+      e.target.value = '';
+    }
+  };
+
   // SAVE PROFILE
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -240,10 +318,17 @@ export default function Profile() {
 
     try {
       if (updatedUser.email) {
-        await fetch(`https://renatl-car-ie8p.onrender.com/api/users/${encodeURIComponent(updatedUser.email)}/verification`, {
+        const token = localStorage.getItem('accessToken') || '';
+        await fetch(`${API_BASE_URL}/api/users/${encodeURIComponent(updatedUser.email)}/verification`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+          },
           body: JSON.stringify({
+            name: updatedUser.name,
+            phone: updatedUser.phone,
+            address: updatedUser.address,
             documentUrl: formData.documentUrl.trim(),
             verificationStatus: newStatus,
           }),
@@ -258,15 +343,6 @@ export default function Profile() {
     window.dispatchEvent(
       new Event('profileUpdated')
     );
-  };
-
-  // LOGOUT
-  const handleLogout = () => {
-    localStorage.removeItem('user');
-    localStorage.removeItem('currentUser');
-    localStorage.removeItem('userRole');
-
-    navigate('/login');
   };
 
   // BOOKING HELPERS
@@ -308,6 +384,13 @@ export default function Profile() {
       };
     }
 
+    if (currentStatus === 'payment received' || currentStatus === 'active') {
+      return {
+        background: '#dbeafe',
+        color: '#1d4ed8',
+      };
+    }
+
     if (
       currentStatus === 'cancelled' ||
       currentStatus === 'rejected'
@@ -332,6 +415,7 @@ export default function Profile() {
         padding: '30px 20px',
         fontFamily: 'Arial, sans-serif',
         color: '#111827',
+        textAlign: 'left',
       }}
     >
       <div className="profile-container"
@@ -432,7 +516,6 @@ export default function Profile() {
               }}
             >
               {initials}
-            </div>
             </div>
 
             <h2
@@ -670,8 +753,8 @@ export default function Profile() {
                       name="email"
                       type="email"
                       value={formData.email}
-                      onChange={handleChange}
-                      placeholder="Enter email"
+                      readOnly
+                      title="Account email cannot be changed"
                       style={{
                         width: '100%',
                         boxSizing: 'border-box',
@@ -680,6 +763,9 @@ export default function Profile() {
                           '1px solid #d1d5db',
                         borderRadius: '8px',
                         fontSize: '0.95rem',
+                        background: '#f3f4f6',
+                        color: '#6b7280',
+                        cursor: 'not-allowed',
                       }}
                     />
                   </div>
@@ -757,6 +843,22 @@ export default function Profile() {
                       Driver License / ID Image URL
                     </label>
 
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={handleDocumentUpload}
+                      disabled={uploadingId}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        padding: '9px 12px',
+                        border: '1px dashed #cbd5e1',
+                        borderRadius: '8px',
+                        marginBottom: '8px',
+                        fontSize: '0.85rem',
+                        background: '#f8fafc',
+                      }}
+                    />
                     <input
                       name="documentUrl"
                       type="url"
@@ -1036,6 +1138,7 @@ export default function Profile() {
               )}
             </div>
           </div>
+        </div>
         {/* FOOTER */}
         <div
           style={{

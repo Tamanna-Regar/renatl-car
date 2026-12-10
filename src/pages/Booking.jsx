@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { carsList } from './cars';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { carsList } from './Cars';
 import { bikesList } from './Bikes';
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
+import { API_BASE_URL } from '../config/api';
 
-const API_URL = 'https://renatl-car-ie8p.onrender.com';
+const API_URL = API_BASE_URL;
+
+const ADDON_PRICES = { helmet: 50, gps: 100, insurance: 200 };
 
 const FALLBACK_IMAGE =
   'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1200&q=80';
@@ -31,6 +34,7 @@ function LocationPicker({ position, setPosition, setPickupLocation }) {
 export default function Booking() {
   const { type, id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [item, setItem] = useState(null);
 
@@ -69,7 +73,6 @@ export default function Booking() {
 
   // ADD-ONS (FEATURE 4)
   const [addons, setAddons] = useState({ helmet: false, gps: false, insurance: false });
-  const ADDON_PRICES = { helmet: 50, gps: 100, insurance: 200 };
 
   // PROMO & MAP
   const [promoCode, setPromoCode] = useState('');
@@ -85,9 +88,10 @@ export default function Booking() {
 
   useEffect(() => {
     try {
+      const token = localStorage.getItem('accessToken');
       const savedUser = localStorage.getItem('user');
 
-      if (savedUser) {
+      if (token && savedUser) {
         const user = JSON.parse(savedUser);
 
         const savedName =
@@ -134,28 +138,49 @@ export default function Booking() {
         if (Array.isArray(parsed)) {
           currentList = defaultList.map((vehicle) => {
             const savedVehicle = parsed.find(
-              (p) =>
-                String(p.id) ===
-                String(vehicle.id)
+              (p) => String(p.id) === String(vehicle.id)
             );
 
-            return savedVehicle
-              ? {
+            if (!savedVehicle) return vehicle;
+
+            // Prevent old pedal cycle scrap data from overwriting authentic motorbikes
+            const isCorruptedPedalCycle =
+              type === 'bike' &&
+              (savedVehicle.specs?.frame ||
+                String(savedVehicle.image || '').includes('amazon') ||
+                String(savedVehicle.name || '').toLowerCase().includes('mountain bike') ||
+                String(savedVehicle.name || '').toLowerCase().includes('tandem'));
+
+            return isCorruptedPedalCycle
+              ? vehicle
+              : {
                   ...vehicle,
-                  ...savedVehicle
-                }
-              : vehicle;
+                  isBooked: savedVehicle.isBooked,
+                  bookingDetails: savedVehicle.bookingDetails,
+                  bookedUntil: savedVehicle.bookedUntil,
+                  numberPlate: savedVehicle.numberPlate || vehicle.numberPlate,
+                  status: savedVehicle.status || vehicle.status,
+                };
           });
 
-          const customVehicles =
-            parsed.filter(
-              (saved) =>
-                !defaultList.some(
-                  (vehicle) =>
-                    String(vehicle.id) ===
-                    String(saved.id)
-                )
-            );
+          const customVehicles = parsed.filter((saved) => {
+            if (!saved) return false;
+            if (defaultList.some((v) => String(v.id) === String(saved.id))) return false;
+            if (type === 'bike') {
+              const nameLower = String(saved.name || '').toLowerCase();
+              if (
+                saved.specs?.frame ||
+                String(saved.image || '').includes('amazon') ||
+                nameLower.includes('tandem') ||
+                nameLower.includes('recumbent')
+              ) {
+                return false;
+              }
+              const numId = Number(saved.id);
+              if (!isNaN(numId) && numId >= 1 && numId <= 50) return false;
+            }
+            return true;
+          });
 
           currentList = [
             ...currentList,
@@ -327,6 +352,18 @@ export default function Booking() {
     }
   }, [startDate, endDate, item, discountPercent, addons]);
 
+  // GET PRICE
+  const getPrice = useCallback(() => {
+    return (
+      parseInt(
+        String(item?.price || 0).replace(
+          /[^0-9]/g,
+          ''
+        )
+      ) || 0
+    );
+  }, [item?.price]);
+
   useEffect(() => {
     if (!startDate || !endDate || !item) {
       setPredictedPricing(null);
@@ -361,20 +398,7 @@ export default function Booking() {
     };
 
     runPredictivePricing();
-  }, [startDate, endDate, item, type, city]);
-
-  // GET PRICE
-
-  const getPrice = () => {
-    return (
-      parseInt(
-        String(item?.price || 0).replace(
-          /[^0-9]/g,
-          ''
-        )
-      ) || 0
-    );
-  };
+  }, [startDate, endDate, item, type, city, getPrice]);
 
   // VEHICLE SPECS
 
@@ -383,13 +407,15 @@ export default function Booking() {
       item?.seats ||
       item?.specs?.seats ||
       item?.capacity ||
-      5
+      (type === 'bike' ? '2 Seater' : 5)
     );
   };
 
   const getFuel = () => {
     return (
+      item?.fuelType ||
       item?.fuel ||
+      item?.specs?.fuelType ||
       item?.specs?.fuel ||
       'Petrol'
     );
@@ -427,13 +453,13 @@ export default function Booking() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: promoCode.trim() })
       });
-      const data = await res.json();
-      if (data.valid) {
-        setDiscountPercent(data.discount_percentage);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && (data.success || data.valid)) {
+        setDiscountPercent(Number(data.discount_percentage || 0));
         setPromoMessage(`Promo applied! ${data.discount_percentage}% off`);
       } else {
         setDiscountPercent(0);
-        setPromoMessage(data.message || 'Invalid Promo');
+        setPromoMessage(data.detail || data.message || 'Invalid Promo');
       }
     } catch (e) {
       setDiscountPercent(0);
@@ -448,7 +474,7 @@ export default function Booking() {
 
     try {
       const response = await fetch(
-        `${API_URL}/api/vehicles/${encodeURIComponent(item.id)}/availability?start_date=${startDate}&end_date=${endDate}`
+        `${API_URL}/api/vehicles/${encodeURIComponent(item.id)}/availability?start_date=${startDate}&end_date=${endDate}&vehicle_type=${encodeURIComponent(type)}`
       );
 
       const data = await response.json();
@@ -589,13 +615,6 @@ export default function Booking() {
       return;
     }
 
-    if (item.isBooked) {
-      alert(
-        'This vehicle is already booked.'
-      );
-      return;
-    }
-
     const isAvailable = await checkVehicleAvailability();
     if (!isAvailable) {
       return;
@@ -636,17 +655,31 @@ export default function Booking() {
         email.trim().toLowerCase();
 
       // BOOKING ID
-      // Yeh sirf FALLBACK hai agar backend call fail ho jaye.
-      // NOTE: Yeh valid MongoDB ObjectId NAHI hai, isliye agar
-      // yehi ID Payment page tak pahunchi, toh payment-intent
-      // banate waqt "Invalid booking ID" error aayega.
+      // Fallback ID only if the backend call fails.
+      // NOTE: This is not a valid MongoDB ObjectId, so Payment intent creation requires a valid server booking ID.
 
       let bookingId =
         'BKG_' + Date.now();
 
       let bookingSavedOnServer = false;
+      let serverTotalPrice = calculatedTotal;
+      let serverErrorMessage = '';
 
       // SEND TO FASTAPI
+      const token = localStorage.getItem('accessToken') || '';
+      if (!token) {
+        localStorage.removeItem('isLoggedIn');
+        window.dispatchEvent(new Event('storage'));
+        setLoading(false);
+        navigate('/login', {
+          replace: true,
+          state: {
+            from: `${location.pathname}${location.search}`,
+            authMessage: 'Please sign in to complete your booking and payment.',
+          },
+        });
+        return;
+      }
 
       try {
         const response = await fetch(
@@ -655,7 +688,8 @@ export default function Booking() {
             method: 'POST',
             headers: {
               'Content-Type':
-                'application/json'
+                'application/json',
+              Authorization: `Bearer ${token}`,
             },
             body: JSON.stringify({
               user_email:
@@ -726,6 +760,12 @@ export default function Booking() {
               total_price:
                 calculatedTotal,
 
+              addons,
+              promo_code:
+                promoCode.trim() ? promoCode.trim().toUpperCase() : null,
+              discount_percent:
+                discountPercent,
+
               // PAYMENT
               status:
                 'Pending Payment',
@@ -747,6 +787,9 @@ export default function Booking() {
             bookingId =
               data.booking_id;
             bookingSavedOnServer = true;
+            if (data.total_price !== undefined && data.total_price !== null) {
+              serverTotalPrice = Number(data.total_price);
+            }
 
               await fetch(`${API_URL}/api/notifications/send`, {
                 method: 'POST',
@@ -762,12 +805,28 @@ export default function Booking() {
               });
             }
           } else {
-          // Server ne response diya, lekin error status ke saath
-          // (jaise 422, 500, etc). Yeh ab silently ignore nahi hoga.
+          // Server responded with an error status (e.g., 401, 409, 422, 500) — surface detail clearly.
+          if (response.status === 401) {
+            localStorage.removeItem('accessToken');
+            localStorage.removeItem('isLoggedIn');
+            localStorage.removeItem('role');
+            localStorage.removeItem('user');
+            window.dispatchEvent(new Event('storage'));
+            setLoading(false);
+            navigate('/login', {
+              replace: true,
+              state: {
+                from: `${location.pathname}${location.search}`,
+                authMessage: 'Your session has expired. Please sign in again to continue.',
+              },
+            });
+            return;
+          }
 
           const errData = await response
             .json()
             .catch(() => ({}));
+          serverErrorMessage = errData.detail || '';
 
           console.error(
             'Booking API failed. Status:',
@@ -777,8 +836,7 @@ export default function Booking() {
           );
         }
       } catch (err) {
-        // Network/CORS/connection error — server tak request
-        // pahunchi hi nahi.
+        // Network/CORS/connection error — request did not reach the server.
 
         console.error(
           'Booking creation network error:',
@@ -786,12 +844,12 @@ export default function Booking() {
         );
       }
 
-      // Agar backend par booking save NAHI hui, toh user ko
-      // clearly bata do, kyunki fake local ID ke saath Payment
-      // page kaam nahi karega (booking DB mein exist nahi karti).
+      // If booking was NOT saved on the backend, inform the user clearly
+      // because the Payment page requires a valid MongoDB booking ID.
 
       if (!bookingSavedOnServer) {
         alert(
+          serverErrorMessage ||
           'Booking could not be saved to the server. ' +
           'Please check your internet/server connection and try again. ' +
           '(Payment cannot proceed without a valid server booking.)'
@@ -859,7 +917,7 @@ export default function Booking() {
           priceNumber,
 
         totalAmount:
-          calculatedTotal,
+          serverTotalPrice,
 
         // PAYMENT STATUS
 
@@ -987,23 +1045,23 @@ export default function Booking() {
               String(vehicle.id) ===
               String(item.id)
             ) {
+              const endTs = new Date(`${endDate}T23:59:59`).getTime();
+              const isActiveToday = startDate <= today && today <= endDate;
               return {
                 ...finalVehicle,
 
-                // PAYMENT SE PEHLE
-                // VEHICLE AVAILABLE
-                isBooked: true,
+                isBooked: isActiveToday,
+                bookedUntil: Number.isNaN(endTs) ? null : endTs,
 
-                status:
-                  'booked',
+                status: isActiveToday ? 'booked' : 'reserved',
 
-             bookingDetails: {
+                bookingDetails: {
                   bookingId: newBookingObj.bookingId,
                   userEmail: cleanEmail,
                   userName: fullName.trim(),
                   startDate: startDate,
                   endDate: endDate,
-                  totalAmount: calculatedTotal,
+                  totalAmount: serverTotalPrice,
                   status: 'Pending Payment',
                   image: item.image || FALLBACK_IMAGE
                 }
@@ -1037,7 +1095,7 @@ export default function Booking() {
       );
 
       // UPDATE FLEET VEHICLES
-      // PAYMENT SE PEHLE AVAILABLE
+      // AVAILABLE BEFORE PAYMENT
 
       try {
         const fleetData =
@@ -1119,6 +1177,9 @@ export default function Booking() {
       );
 
       // GO TO PAYMENT
+      try {
+        sessionStorage.setItem('pendingPaymentBooking', JSON.stringify(newBookingObj));
+      } catch (_) {}
 
       navigate('/payment', {
         state: {
@@ -1233,13 +1294,15 @@ export default function Booking() {
 
         {/* MAIN GRID */}
         <div
+          className="booking-main-grid"
           style={{
             display: 'grid',
             gridTemplateColumns:
-              'minmax(0, 1.7fr) minmax(340px, 0.9fr)',
+              'minmax(0, 1.7fr) minmax(320px, 0.9fr)',
             gap: '25px',
             alignItems:
-              'start'
+              'start',
+            textAlign: 'left'
           }}
         >
 

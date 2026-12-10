@@ -1,24 +1,59 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import API_BASE_URL from '../config/api';
 
 export default function DamageReport() {
   const { bookingId } = useParams();
   const navigate = useNavigate();
   const [description, setDescription] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState('');
   const [submitted, setSubmitted] = useState(false);
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPhoto(true);
+    setUploadNotice('');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const token = localStorage.getItem('accessToken') || '';
+      const res = await fetch(`${API_BASE_URL}/api/uploads`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Upload failed.');
+      setPhotoUrl(`${API_BASE_URL}${data.url}`);
+      setUploadNotice('Photo uploaded successfully.');
+    } catch (err) {
+      setUploadNotice(err.message || 'Unable to upload photo.');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
       const user = JSON.parse(localStorage.getItem('user') || '{}');
-      const booking = JSON.parse(localStorage.getItem('allBookings') || '[]').find(
-        (item) => String(item.bookingId || item._id) === String(bookingId)
-      ) || JSON.parse(localStorage.getItem('userBookings') || '[]').find(
-        (item) => String(item.bookingId || item._id) === String(bookingId)
-      ) || {};
+      const userEmail = String(user.email || '').trim().toLowerCase();
+      const scopedBookings = userEmail ? JSON.parse(localStorage.getItem(`userBookings_${userEmail}`) || '[]') : [];
+      const booking =
+        scopedBookings.find((item) => String(item.bookingId || item._id) === String(bookingId)) ||
+        JSON.parse(localStorage.getItem('allBookings') || '[]').find(
+          (item) => String(item.bookingId || item._id) === String(bookingId)
+        ) ||
+        JSON.parse(localStorage.getItem('userBookings') || '[]').find(
+          (item) => String(item.bookingId || item._id) === String(bookingId)
+        ) ||
+        {};
 
-      const response = await fetch(`https://renatl-car-ie8p.onrender.com/api/bookings/${bookingId}/damage`, {
+      const response = await fetch(`${API_BASE_URL}/api/bookings/${bookingId}/damage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -78,7 +113,19 @@ export default function DamageReport() {
           </div>
 
           <div style={{ marginBottom: '25px' }}>
-            <label style={{ display: 'block', color: '#94a3b8', fontSize: '0.85rem', marginBottom: '8px', fontWeight: 'bold' }}>Photo URL (Optional)</label>
+            <label style={{ display: 'block', color: '#94a3b8', fontSize: '0.85rem', marginBottom: '8px', fontWeight: 'bold' }}>Upload Damage Photo or Paste URL (Optional)</label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoUpload}
+              disabled={uploadingPhoto}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '10px', background: '#0f172a', border: '1px dashed #475569', color: '#cbd5e1', borderRadius: '8px', marginBottom: '10px' }}
+            />
+            {uploadNotice && (
+              <p style={{ margin: '0 0 8px', fontSize: '0.8rem', color: uploadNotice.includes('successfully') ? '#4ade80' : '#fca5a5' }}>
+                {uploadNotice}
+              </p>
+            )}
             <input 
               type="url" 
               value={photoUrl}

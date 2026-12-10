@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CircleMarker, MapContainer, Popup, TileLayer } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
+import API_BASE_URL, { getWebSocketUrl } from '../config/api';
 
-const API_URL = 'https://renatl-car-ie8p.onrender.com';
+const API_URL = API_BASE_URL;
 
 export default function LiveFleetControlTower({ theme }) {
   const [telemetry, setTelemetry] = useState({});
   const [safetyEvents, setSafetyEvents] = useState([]);
   const [incidents, setIncidents] = useState([]);
+  const [sosAlerts, setSosAlerts] = useState([]);
   const [journeyHistory, setJourneyHistory] = useState([]);
   const [connection, setConnection] = useState('connecting');
 
@@ -41,6 +43,18 @@ export default function LiveFleetControlTower({ theme }) {
       })
       .catch(() => {});
 
+    const token = localStorage.getItem('accessToken') || '';
+    if (token) {
+      fetch(`${API_URL}/api/fleet-live/sos?status=open`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((response) => response.ok ? response.json() : Promise.reject(new Error('SOS unavailable')))
+        .then((data) => {
+          if (!cancelled) setSosAlerts(data.alerts || []);
+        })
+        .catch(() => {});
+    }
+
     fetch(`${API_URL}/api/fleet-live/history?limit=12`)
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('History unavailable')))
       .then((data) => {
@@ -48,8 +62,7 @@ export default function LiveFleetControlTower({ theme }) {
       })
       .catch(() => {});
 
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    socket = new WebSocket(`${protocol}://${window.location.hostname}:8000/ws/fleet-live`);
+    socket = new WebSocket(getWebSocketUrl('/ws/fleet-live'));
     socket.onopen = () => setConnection('live');
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data);
@@ -71,6 +84,12 @@ export default function LiveFleetControlTower({ theme }) {
         setIncidents((current) => current
           .map((incident) => incident.incident_id === message.data.incident_id ? { ...incident, status: message.data.status } : incident)
           .filter((incident) => incident.status !== 'resolved'));
+      }
+      if (message.type === 'sos_alert' && message.data?.event_id) {
+        setSosAlerts((current) => [message.data, ...current.filter((item) => item.event_id !== message.data.event_id)].slice(0, 8));
+      }
+      if (message.type === 'sos_updated' && message.data?.event_id) {
+        setSosAlerts((current) => current.filter((item) => item.event_id !== message.data.event_id || message.data.status !== 'resolved'));
       }
     };
     socket.onerror = () => setConnection('offline');
@@ -98,11 +117,29 @@ export default function LiveFleetControlTower({ theme }) {
     ? [Number(mappedVehicles[0].latitude), Number(mappedVehicles[0].longitude)]
     : [20.5937, 78.9629];
   const updateIncident = async (incidentId, status) => {
-    const response = await fetch(`${API_URL}/api/fleet-live/incidents/${incidentId}?status=${status}`, { method: 'PATCH' });
+    const token = localStorage.getItem('accessToken') || '';
+    const response = await fetch(`${API_URL}/api/fleet-live/incidents/${incidentId}?status=${encodeURIComponent(status)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ status }),
+    });
     if (!response.ok) return;
     setIncidents((current) => current
       .map((incident) => incident.incident_id === incidentId ? { ...incident, status } : incident)
       .filter((incident) => incident.status !== 'resolved'));
+  };
+
+  const resolveSos = async (eventId) => {
+    const token = localStorage.getItem('accessToken') || '';
+    const response = await fetch(`${API_URL}/api/fleet-live/sos/${eventId}?status=resolved`, {
+      method: 'PATCH',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) return;
+    setSosAlerts((current) => current.filter((item) => item.event_id !== eventId));
   };
 
   return (
@@ -132,6 +169,23 @@ export default function LiveFleetControlTower({ theme }) {
             <div className={`live-safety-event live-safety-event-${event.severity}`} key={`${event.vehicle_id}-${event.type}-${index}`}>
               <strong>{event.vehicle_id}</strong>
               <span>{event.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {sosAlerts.length > 0 && (
+        <div className="live-incident-center">
+          <div className="live-safety-events-title">Emergency SOS Alerts <span>{sosAlerts.length} open</span></div>
+          {sosAlerts.map((alert) => (
+            <div className="live-incident-row" key={alert.event_id}>
+              <div>
+                <strong>SOS: {alert.vehicle_name || 'Rental Vehicle'} ({alert.user_email || 'Customer'})</strong>
+                <span>{alert.message} · Booking #{alert.booking_id}</span>
+              </div>
+              <div className="live-incident-actions">
+                <button type="button" onClick={() => resolveSos(alert.event_id)}>Resolve SOS</button>
+              </div>
             </div>
           ))}
         </div>
@@ -176,7 +230,7 @@ export default function LiveFleetControlTower({ theme }) {
       <div className="live-fleet-map">
         <div className="live-safety-events-title">Live Fleet Radar <span>{mappedVehicles.length} location signals</span></div>
         {mappedVehicles.length === 0 ? (
-          <div className="live-map-empty">GPS coordinates aate hi vehicles live map par appear honge.</div>
+          <div className="live-map-empty">Vehicles will appear on the live map once GPS coordinates arrive.</div>
         ) : (
           <MapContainer center={mapCenter} zoom={5} scrollWheelZoom={false} className="live-map">
             <TileLayer attribution='&copy; OpenStreetMap contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />

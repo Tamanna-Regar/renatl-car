@@ -7,10 +7,43 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies
 node_modules
+server/node_modules
+
+# Production builds & archives
 dist
 dist-ssr
 *.local
+*.zip
+
+# Uploads & test caches
+server/uploads/*
+!server/uploads/.gitkeep
+.pytest_cache/
+coverage/
+
+# Environment variables & secrets
+.env
+*.env
+.env.*
+!.env.example
+server/.env
+server/*.env
+server/.env.*
+!server/.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
 
 # Editor directories and files
 .vscode/*

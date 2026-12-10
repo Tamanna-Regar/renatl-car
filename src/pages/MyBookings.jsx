@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { carsList } from './cars';
+import { carsList } from './Cars';
 import { bikesList } from './Bikes';
+import API_BASE_URL from '../config/api';
 
-const API_URL = 'https://renatl-car-ie8p.onrender.com';
+const API_URL = API_BASE_URL;
 
 const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=800&q=80';
 
@@ -29,38 +30,104 @@ function StarRating({ rating, onRate, readOnly = false }) {
           ★
         </span>
       ))}
-      {extendModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(4px)' }} onClick={(e) => { if (e.target === e.currentTarget) setExtendModal(null); }}>
-          <div style={{ background: '#fff', borderRadius: '16px', padding: '2rem', width: '100%', maxWidth: '440px', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', position: 'relative' }}>
-            <button onClick={() => setExtendModal(null)} style={{ position: 'absolute', top: '14px', right: '16px', background: 'none', border: 'none', fontSize: '22px', cursor: 'pointer', color: '#6b7280' }}>x</button>
-            <h3 style={{ margin: '0 0 4px', color: '#111827', fontSize: '1.2rem' }}>Extend Booking</h3>
-            <p style={{ margin: '0 0 20px', color: '#6b7280', fontSize: '0.875rem' }}>{extendModal.vehicleName}</p>
-            {extendSuccess ? (
-              <div style={{ textAlign: 'center', padding: '1.5rem', background: '#eff6ff', borderRadius: '10px', color: '#1d4ed8', fontWeight: '600' }}>{extendSuccess}</div>
-            ) : (
-              <>
-                <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '12px', marginBottom: '16px', fontSize: '0.875rem', color: '#374151' }}>
-                  <p style={{ margin: '0 0 4px' }}><strong>Current Return Date:</strong> {extendModal.currentEndDate ? new Date(extendModal.currentEndDate).toLocaleDateString('en-IN') : 'N/A'}</p>
-                  <p style={{ margin: 0 }}><strong>Rate:</strong> Rs {(extendModal.ratePerDay || 0).toLocaleString()}/day</p>
-                </div>
-                <label style={{ display: 'block', fontWeight: '600', marginBottom: '8px', color: '#374151' }}>New Return Date</label>
-                <input type="date" min={extendModal.currentEndDate} value={newEndDate} onChange={(e) => setNewEndDate(e.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1.5px solid #d1d5db', fontSize: '0.9rem', boxSizing: 'border-box', outline: 'none' }} />
-                {newEndDate && newEndDate > extendModal.currentEndDate && (
-                  <div style={{ marginTop: '12px', background: '#eff6ff', borderRadius: '8px', padding: '10px 12px', fontSize: '0.875rem', color: '#1e40af' }}>
-                    Extra days: {Math.ceil((new Date(newEndDate) - new Date(extendModal.currentEndDate)) / (1000*60*60*24))} | Extra charge: Rs {(Math.ceil((new Date(newEndDate) - new Date(extendModal.currentEndDate)) / (1000*60*60*24)) * (extendModal.ratePerDay || 0)).toLocaleString()}
-                  </div>
-                )}
-                <button onClick={handleExtendBooking} disabled={extendLoading} style={{ marginTop: '16px', width: '100%', padding: '0.75rem', background: extendLoading ? '#9ca3af' : 'linear-gradient(135deg, #3b82f6, #1d4ed8)', color: '#fff', border: 'none', borderRadius: '8px', cursor: extendLoading ? 'not-allowed' : 'pointer', fontWeight: '700', fontSize: '0.95rem' }}>
-                  {extendLoading ? 'Processing...' : 'Confirm Extension'}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
+
+const findCatalogVehicle = (vehicleId, vehicleName, vehicleType) => {
+  const typeLower = String(vehicleType || '').toLowerCase();
+  const list = typeLower === 'bike' ? bikesList : carsList;
+  const both = typeLower ? list : [...carsList, ...bikesList];
+  return (
+    both.find((v) => vehicleId && String(v.id) === String(vehicleId)) ||
+    both.find(
+      (v) =>
+        vehicleName &&
+        String(v.name || '').trim().toLowerCase() === String(vehicleName).trim().toLowerCase()
+    ) ||
+    null
+  );
+};
+
+const normalizeBookingEntry = (raw, fallbackType = 'car') => {
+  const details = raw?.bookingDetails || raw || {};
+  const vType = String(
+    raw?.vehicleType ||
+      raw?.vehicle_type ||
+      details?.vehicleType ||
+      details?.vehicle_type ||
+      fallbackType ||
+      'car'
+  )
+    .trim()
+    .toLowerCase();
+
+  const vId = String(
+    raw?.vehicleId || raw?.vehicle_id || details?.vehicleId || details?.vehicle_id || raw?.id || ''
+  );
+  const vName =
+    raw?.vehicleName ||
+    raw?.vehicle_name ||
+    raw?.name ||
+    details?.vehicleName ||
+    details?.vehicle_name ||
+    'Vehicle';
+
+  const catalog = findCatalogVehicle(vId, vName, vType);
+  const bookingId = String(
+    details?.bookingId ||
+      details?.booking_id ||
+      raw?.bookingId ||
+      raw?.booking_id ||
+      raw?._id ||
+      ''
+  );
+  const rateNumber =
+    Number(
+      details?.ratePerDay ||
+        details?.rate_per_day ||
+        raw?.ratePerDay ||
+        raw?.rate_per_day ||
+        String(catalog?.price || '').replace(/[^0-9]/g, '') ||
+        0
+    ) || 0;
+  const resolvedImage =
+    details?.image || raw?.image || catalog?.image || FALLBACK_IMAGE;
+
+  const inferredBrand =
+    raw?.brand ||
+    catalog?.brand ||
+    (vName && vName !== 'Vehicle' ? vName.split(' ')[0] : 'Ride Easy');
+
+  return {
+    id: vId || bookingId || vName,
+    name: vName,
+    brand: inferredBrand,
+    price: raw?.price || (rateNumber > 0 ? `Rs ${rateNumber.toLocaleString()}` : catalog?.price || 'Price N/A'),
+    image: resolvedImage,
+    vehicleType: vType === 'bike' ? 'bike' : 'car',
+    createdAt: details?.createdAt || raw?.created_at || raw?.createdAt || '',
+    bookingDetails: {
+      bookingId,
+      userEmail: String(details?.userEmail || details?.user_email || raw?.user_email || raw?.userEmail || '').trim().toLowerCase(),
+      userName: details?.userName || details?.user_name || raw?.user_name || raw?.userName || '',
+      startDate: details?.startDate || details?.start_date || raw?.start_date || raw?.startDate || '',
+      endDate: details?.endDate || details?.end_date || raw?.end_date || raw?.endDate || '',
+      totalDays: Number(details?.totalDays || details?.total_days || raw?.total_days || raw?.totalDays || 1),
+      ratePerDay: rateNumber,
+      totalAmount: Number(details?.totalAmount ?? details?.total_price ?? raw?.total_price ?? raw?.totalPrice ?? raw?.totalAmount ?? 0),
+      status: details?.status || details?.bookingStatus || raw?.status || raw?.bookingStatus || 'Pending Payment',
+      paymentStatus: details?.paymentStatus || raw?.paymentStatus || 'Pending',
+      paymentId: details?.paymentId || raw?.paymentId || null,
+      paidAt: details?.paidAt || raw?.paidAt || null,
+      pickupLocation: details?.pickupLocation || details?.pickup_location || raw?.pickup_location || raw?.pickupLocation || '',
+      rejectionReason: details?.rejectionReason || raw?.rejectionReason || raw?.rejection_reason || '',
+      rejectedAt: details?.rejectedAt || raw?.rejectedAt || '',
+      image: resolvedImage,
+      vehicle_type: vType === 'bike' ? 'bike' : 'car',
+    },
+  };
+};
 
 export default function MyBookings() {
   const navigate = useNavigate();
@@ -84,82 +151,139 @@ export default function MyBookings() {
   const [sosSending, setSosSending] = useState(false);
   const [sosStatus, setSosStatus] = useState('');
 
-  // LOAD BOOKINGS FOR CURRENT USER
-  const loadBookings = () => {
-    // Check multiple storage keys where user info might be saved during login
+  // LOAD BOOKINGS FOR CURRENT USER (Backend MongoDB + LocalStorage Merge)
+  const loadBookings = useCallback(async () => {
     const loggedInUser = JSON.parse(localStorage.getItem('user') || '{}');
-    const userRole = localStorage.getItem('userRole') || '';
-    
-    // Fallback to checking username or email from different storage patterns
-    const currentIdentifier = (
-      loggedInUser.email || 
-      loggedInUser.name || 
-      localStorage.getItem('currentUser') || 
-      userRole || 
-      ''
-    ).trim().toLowerCase();
+    const userRole = (localStorage.getItem('role') || localStorage.getItem('userRole') || '').trim().toLowerCase();
+    const userEmail = String(loggedInUser.email || '').trim().toLowerCase();
+    const currentIdentifier = String(
+      userEmail || loggedInUser.name || localStorage.getItem('currentUser') || userRole || ''
+    )
+      .trim()
+      .toLowerCase();
+    const isAdmin = userRole === 'admin' || currentIdentifier === 'admin@ridehub.com' || currentIdentifier === 'admin';
 
-    const savedCars = localStorage.getItem('rentEasyCarsList');
-    const savedBikes = localStorage.getItem('rentEasyBikesList');
+    const matchesCurrentUser = (entry) => {
+      if (isAdmin) return true;
+      const bookingUser = String(entry?.bookingDetails?.userEmail || entry?.bookingDetails?.userName || '')
+        .trim()
+        .toLowerCase();
+      if (!bookingUser || !currentIdentifier) return Boolean(!bookingUser);
+      return bookingUser === currentIdentifier;
+    };
 
-    const currentCars = savedCars ? JSON.parse(savedCars) : carsList;
-    const currentBikes = savedBikes ? JSON.parse(savedBikes) : bikesList;
+    const mergeIntoMap = (map, list, fallbackType = 'car', preferIncoming = false) => {
+      if (!Array.isArray(list)) return;
+      list.forEach((raw) => {
+        if (!raw) return;
+        const normalized = normalizeBookingEntry(raw, fallbackType);
+        if (!matchesCurrentUser(normalized)) return;
+        const bId = normalized.bookingDetails.bookingId;
+        const dedupeKey = bId
+          ? `id:${bId}`
+          : `meta:${normalized.vehicleType}:${normalized.name}:${normalized.bookingDetails.startDate}:${normalized.bookingDetails.endDate}`;
+        if (!map.has(dedupeKey) || preferIncoming) {
+          map.set(dedupeKey, normalized);
+        }
+      });
+    };
 
-    // Filter booked cars and match with current user (Checking bookingDetails instead of isBooked so history remains)
-    const bookedCars = currentCars
-      .filter((item) => {
-        if (!item.bookingDetails) return false;
-        const bookingUser = (item.bookingDetails.userEmail || item.bookingDetails.userName || '').trim().toLowerCase();
-        
-        // Agar koi specific user match nahi ho raha ya admin hai, toh dikhao
-        return (
-          currentIdentifier === 'admin@ridehub.com' || 
-          currentIdentifier === 'admin' || 
-          !bookingUser || 
-          bookingUser === currentIdentifier ||
-          bookingUser === 'mahak12' // Aapke current user session ke liye fallback
-        );
-      })
-      .map((item) => ({
-        ...item,
-        vehicleType: 'car',
-        bookingDetails: {
-          ...item.bookingDetails,
-          status: item.bookingDetails?.status || 'pending',
-          rejectionReason: item.bookingDetails?.rejectionReason || '',
-          rejectedAt: item.bookingDetails?.rejectedAt || '',
-          image: item.bookingDetails?.image || item.image || FALLBACK_IMAGE,
-        },
-      }));
+    const bookingsMap = new Map();
 
-    // Filter booked bikes and match with current user
-    const bookedBikes = currentBikes
-      .filter((item) => {
-        if (!item.bookingDetails) return false;
-        const bookingUser = (item.bookingDetails.userEmail || item.bookingDetails.userName || '').trim().toLowerCase();
-        
-        return (
-          currentIdentifier === 'admin@ridehub.com' || 
-          currentIdentifier === 'admin' || 
-          !bookingUser || 
-          bookingUser === currentIdentifier ||
-          bookingUser === 'mahak12'
-        );
-      })
-      .map((item) => ({
-        ...item,
-        vehicleType: 'bike',
-        bookingDetails: {
-          ...item.bookingDetails,
-          status: item.bookingDetails?.status || 'pending',
-          rejectionReason: item.bookingDetails?.rejectionReason || '',
-          rejectedAt: item.bookingDetails?.rejectedAt || '',
-          image: item.bookingDetails?.image || item.image || FALLBACK_IMAGE,
-        },
-      }));
+    // 1. Read user-specific and fallback local booking arrays first (instant UI)
+    try {
+      if (userEmail) {
+        const userSpecific = JSON.parse(localStorage.getItem(`userBookings_${userEmail}`) || '[]');
+        mergeIntoMap(bookingsMap, userSpecific);
+      }
+      const legacyUserBookings = JSON.parse(localStorage.getItem('userBookings') || '[]');
+      mergeIntoMap(bookingsMap, legacyUserBookings);
+      const allBookings = JSON.parse(localStorage.getItem('allBookings') || '[]');
+      mergeIntoMap(bookingsMap, allBookings);
 
-    setBookedItems([...bookedCars, ...bookedBikes].reverse());
-  };
+      const savedCars = JSON.parse(localStorage.getItem('rentEasyCarsList') || '[]');
+      mergeIntoMap(
+        bookingsMap,
+        Array.isArray(savedCars) ? savedCars.filter((item) => item && item.bookingDetails) : [],
+        'car'
+      );
+      const savedBikes = JSON.parse(localStorage.getItem('rentEasyBikesList') || '[]');
+      mergeIntoMap(
+        bookingsMap,
+        Array.isArray(savedBikes) ? savedBikes.filter((item) => item && item.bookingDetails) : [],
+        'bike'
+      );
+    } catch (_) {}
+
+    setBookedItems(Array.from(bookingsMap.values()));
+
+    // 2. Sync authoritative bookings from FastAPI / MongoDB
+    const token = localStorage.getItem('accessToken') || '';
+    if (!userEmail || !token) return;
+
+    try {
+      const response = await fetch(`${API_URL}/api/users/${encodeURIComponent(userEmail)}/bookings`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (response.status === 401) {
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('isLoggedIn');
+        localStorage.removeItem('role');
+        localStorage.removeItem('user');
+        window.dispatchEvent(new Event('storage'));
+        navigate('/login', {
+          replace: true,
+          state: { from: '/my-bookings', authMessage: 'Your session expired. Please sign in again.' },
+        });
+        return;
+      }
+
+      if (response.ok) {
+        const data = await response.json();
+        if (Array.isArray(data?.bookings)) {
+          const backendMap = new Map();
+          mergeIntoMap(backendMap, data.bookings, 'car', true);
+
+          // Keep any local-only offline bookings (BKG_...) that haven't been synced to MongoDB
+          bookingsMap.forEach((val, key) => {
+            if (!backendMap.has(key) && String(val.bookingDetails?.bookingId || '').startsWith('BKG_')) {
+              backendMap.set(key, val);
+            }
+          });
+
+          const mergedList = Array.from(backendMap.values());
+          setBookedItems(mergedList);
+
+          try {
+            const cachePayload = mergedList.map((entry) => ({
+              bookingId: entry.bookingDetails.bookingId,
+              userEmail: entry.bookingDetails.userEmail,
+              userName: entry.bookingDetails.userName,
+              vehicleId: entry.id,
+              vehicleName: entry.name,
+              vehicleType: entry.vehicleType,
+              image: entry.image,
+              startDate: entry.bookingDetails.startDate,
+              endDate: entry.bookingDetails.endDate,
+              totalDays: entry.bookingDetails.totalDays,
+              ratePerDay: entry.bookingDetails.ratePerDay,
+              totalAmount: entry.bookingDetails.totalAmount,
+              pickupLocation: entry.bookingDetails.pickupLocation,
+              status: entry.bookingDetails.status,
+              paymentStatus: entry.bookingDetails.paymentStatus,
+              paymentId: entry.bookingDetails.paymentId,
+              paidAt: entry.bookingDetails.paidAt,
+              createdAt: entry.createdAt,
+            }));
+            localStorage.setItem(`userBookings_${userEmail}`, JSON.stringify(cachePayload));
+          } catch (_) {}
+        }
+      }
+    } catch (error) {
+      console.error('Failed to load server bookings:', error);
+    }
+  }, [navigate]);
 
   // ── LOAD ALREADY-REVIEWED VEHICLES ──────────────────
   useEffect(() => {
@@ -186,6 +310,7 @@ export default function MyBookings() {
     const reviewData = {
       vehicle_name: reviewModal.vehicleName,
       user_name: userName,
+      user_email: loggedInUser.email || '',
       rating: reviewRating,
       comment: reviewComment.trim(),
       createdAt: new Date().toISOString(),
@@ -206,16 +331,25 @@ export default function MyBookings() {
     } catch (_) {}
 
     // Send to FastAPI backend
+    let pointsEarned = 0;
     try {
-      await fetch(`${API_URL}/api/reviews`, {
+      const reviewRes = await fetch(`${API_URL}/api/reviews`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(reviewData),
       });
+      if (reviewRes.ok) {
+        const reviewPayload = await reviewRes.json();
+        pointsEarned = Number(reviewPayload.points_earned || 0);
+      }
     } catch (_) { /* offline mode — localStorage already saved */ }
 
     setReviewSubmitting(false);
-    setReviewSuccess(`Review for "${reviewModal.vehicleName}" submitted! ⭐`.repeat(1));
+    setReviewSuccess(
+      pointsEarned > 0
+        ? `Review for "${reviewModal.vehicleName}" submitted! +${pointsEarned} Wallet Points earned ⭐`
+        : `Review for "${reviewModal.vehicleName}" submitted! ⭐`
+    );
     setTimeout(() => {
       setReviewModal(null);
       setReviewRating(0);
@@ -236,20 +370,33 @@ export default function MyBookings() {
     }
     setExtendLoading(true);
 
-    // Calculate extra days + new total
+    // Calculate extra days + estimated extra amount (server recalculates authoritatively)
     const oldEnd = new Date(extendModal.currentEndDate);
     const newEnd = new Date(newEndDate);
     const extraDays = Math.ceil((newEnd - oldEnd) / (1000 * 60 * 60 * 24));
-    const extraAmount = extraDays * (extendModal.ratePerDay || 0);
+    let finalExtraAmount = extraDays * (extendModal.ratePerDay || 0);
+    let finalTotalPrice = null;
 
     // Call backend extend API
     try {
       if (extendModal.bookingId && !String(extendModal.bookingId).startsWith('BKG_')) {
-        await fetch(`${API_URL}/api/bookings/${extendModal.bookingId}/extend`, {
+        const token = localStorage.getItem('accessToken') || '';
+        const extRes = await fetch(`${API_URL}/api/bookings/${extendModal.bookingId}/extend`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ new_end_date: newEndDate, extra_amount: extraAmount }),
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ new_end_date: newEndDate, extra_amount: finalExtraAmount }),
         });
+        const extData = await extRes.json().catch(() => ({}));
+        if (!extRes.ok) {
+          setExtendLoading(false);
+          alert(extData.detail || 'Could not extend booking.');
+          return;
+        }
+        if (extData.extra_amount !== undefined) finalExtraAmount = Number(extData.extra_amount);
+        if (extData.total_price !== undefined) finalTotalPrice = Number(extData.total_price);
       }
     } catch (_) { /* offline fallback to localStorage */ }
 
@@ -259,23 +406,35 @@ export default function MyBookings() {
       const allBookings = JSON.parse(localStorage.getItem('allBookings') || '[]');
       const updatedAll = allBookings.map(b =>
         b.bookingId === extendModal.bookingId
-          ? { ...b, endDate: newEndDate, totalAmount: (b.totalAmount || 0) + extraAmount }
+          ? { ...b, endDate: newEndDate, totalAmount: finalTotalPrice ?? ((b.totalAmount || 0) + finalExtraAmount) }
           : b
       );
       localStorage.setItem('allBookings', JSON.stringify(updatedAll));
 
-      // Update userBookings
+      // Update userBookings & user-scoped cache
+      const userEmail = String(JSON.parse(localStorage.getItem('user') || '{}')?.email || '').trim().toLowerCase();
+      if (userEmail) {
+        const userKey = `userBookings_${userEmail}`;
+        const scopedBookings = JSON.parse(localStorage.getItem(userKey) || '[]');
+        const updatedScoped = scopedBookings.map(b =>
+          b.bookingId === extendModal.bookingId
+            ? { ...b, endDate: newEndDate, totalAmount: finalTotalPrice ?? ((b.totalAmount || 0) + finalExtraAmount) }
+            : b
+        );
+        localStorage.setItem(userKey, JSON.stringify(updatedScoped));
+      }
+
       const userBookings = JSON.parse(localStorage.getItem('userBookings') || '[]');
       const updatedUser = userBookings.map(b =>
         b.bookingId === extendModal.bookingId
-          ? { ...b, endDate: newEndDate, totalAmount: (b.totalAmount || 0) + extraAmount }
+          ? { ...b, endDate: newEndDate, totalAmount: finalTotalPrice ?? ((b.totalAmount || 0) + finalExtraAmount) }
           : b
       );
       localStorage.setItem('userBookings', JSON.stringify(updatedUser));
     } catch (_) {}
 
     setExtendLoading(false);
-    setExtendSuccess(`Booking extended to ${new Date(newEndDate).toLocaleDateString('en-IN')}! Extra charge: ₹${extraAmount.toLocaleString()}`);
+    setExtendSuccess(`Booking extended to ${new Date(newEndDate).toLocaleDateString('en-IN')}! Extra charge: ₹${finalExtraAmount.toLocaleString()}`);
     setTimeout(() => {
       setExtendModal(null);
       setNewEndDate('');
@@ -328,7 +487,7 @@ export default function MyBookings() {
   useEffect(() => {
     loadBookings();
 
-    // Storage event listeners taaki admin panel se status update hone par yahan turant dikhe
+    // Storage event listeners to immediately reflect status updates from the admin panel
     const handleStorageChange = () => {
       loadBookings();
     };
@@ -337,20 +496,24 @@ export default function MyBookings() {
     window.addEventListener('rentEasyCarsUpdated', handleStorageChange);
     window.addEventListener('rentEasyBikesUpdated', handleStorageChange);
     window.addEventListener('userBookingsUpdated', handleStorageChange);
+    window.addEventListener('bookingsUpdated', handleStorageChange);
+    window.addEventListener('paymentUpdated', handleStorageChange);
 
     return () => {
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('rentEasyCarsUpdated', handleStorageChange);
       window.removeEventListener('rentEasyBikesUpdated', handleStorageChange);
       window.removeEventListener('userBookingsUpdated', handleStorageChange);
+      window.removeEventListener('bookingsUpdated', handleStorageChange);
+      window.removeEventListener('paymentUpdated', handleStorageChange);
     };
-  }, []);
+  }, [loadBookings]);
 
   // CANCEL BOOKING
-  const handleCancelBooking = async (id, type) => {
-    const bookingToCancel = bookedItems.find(
-      (item) => String(item.id) === String(id)
-    );
+  const handleCancelBooking = async (targetItem) => {
+    const id = targetItem?.id;
+    const type = targetItem?.vehicleType || 'car';
+    const bookingToCancel = targetItem;
 
     const bookingStatus = String(
       bookingToCancel?.bookingDetails?.status || 'pending'
@@ -365,11 +528,20 @@ export default function MyBookings() {
 
     if (bookingId && String(bookingId).startsWith('BKG_') === false) {
        try {
-           const res = await fetch(`https://renatl-car-ie8p.onrender.com/api/bookings/${bookingId}/cancel`, {
+           const token = localStorage.getItem('accessToken') || '';
+           const res = await fetch(`${API_URL}/api/bookings/${bookingId}/cancel`, {
              method: 'POST',
-             headers: { 'Content-Type': 'application/json' },
+             headers: {
+               'Content-Type': 'application/json',
+               ...(token ? { Authorization: `Bearer ${token}` } : {}),
+             },
              body: JSON.stringify({ reason: 'Customer requested cancellation', policy: 'standard' })
            });
+           if (!res.ok) {
+               const errData = await res.json().catch(() => ({}));
+               alert(errData.detail || 'Could not cancel booking.');
+               return;
+           }
            if (res.ok) {
                const data = await res.json();
                const refundMessage = data.refund_amount ? `Refund Amount: ₹${data.refund_amount}` : 'Refund processed';
@@ -420,10 +592,24 @@ export default function MyBookings() {
     localStorage.setItem(listKey, JSON.stringify(updatedList));
     window.dispatchEvent(new Event(type === 'bike' ? 'rentEasyBikesUpdated' : 'rentEasyCarsUpdated'));
 
-    // 2. Update the status to "Cancelled" in the user bookings list.
+    // 2. Update the status to "Cancelled" in the user bookings lists.
+    const matchCancelled = (b) =>
+      (bookingId && String(b.bookingId || b.booking_id || b._id) === String(bookingId)) ||
+      (!bookingId && (String(b.id) === String(id) || b.vehicleName === vehicleName));
+
+    const currentUserEmail = String(JSON.parse(localStorage.getItem('user') || '{}')?.email || '').trim().toLowerCase();
+    if (currentUserEmail) {
+      const scopedKey = `userBookings_${currentUserEmail}`;
+      let scopedBookings = JSON.parse(localStorage.getItem(scopedKey) || '[]');
+      scopedBookings = scopedBookings.map((b) =>
+        matchCancelled(b) ? { ...b, status: 'Cancelled', paymentStatus: 'Cancelled' } : b
+      );
+      localStorage.setItem(scopedKey, JSON.stringify(scopedBookings));
+    }
+
     let userBookings = JSON.parse(localStorage.getItem('userBookings') || '[]');
     userBookings = userBookings.map((b) => {
-      if (b.id === id || b.vehicleName === vehicleName) {
+      if (matchCancelled(b)) {
         return {
           ...b,
           status: 'Cancelled',
@@ -437,7 +623,7 @@ export default function MyBookings() {
     // 3. Also update the status to "Cancelled" in the admin's `allBookings` list.
     let allBookings = JSON.parse(localStorage.getItem('allBookings') || '[]');
     allBookings = allBookings.map((b) => {
-      if (b.id === id || b.vehicleName === vehicleName) {
+      if (matchCancelled(b)) {
         return { ...b, status: 'Cancelled' };
       }
       return b;
@@ -504,7 +690,7 @@ export default function MyBookings() {
   return (
     <div className="bookings-page">
       <div className="bookings-container">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '12px', textAlign: 'left' }}>
         <div>
           <h2 style={{ margin: 0, color: '#111827', fontSize: '1.8rem' }}>My Bookings</h2>
           <p style={{ margin: '5px 0 0', color: '#6b7280' }}>View and manage your vehicle bookings</p>
@@ -521,17 +707,17 @@ export default function MyBookings() {
           <p style={{ margin: 0, color: '#777' }}>Your car or bike bookings will appear here.</p>
         </div>
       ) : (
-        bookedItems.map((item) => {
+        bookedItems.map((item, idx) => {
           const type = item.vehicleType;
           const booking = item.bookingDetails || {};
           const status = String(booking.status || 'pending').toLowerCase();
           const vehicleImage = booking.image || item.image || item.img || item.photo || FALLBACK_IMAGE;
 
           return (
-            <div key={`${type}-${item.id}`} style={{ background: '#fff', padding: '1.2rem', marginBottom: '1.2rem', borderRadius: '12px', boxShadow: '0 3px 12px rgba(0,0,0,0.08)', border: '1px solid #e5e7eb' }}>
+            <div key={booking.bookingId || `${type}-${item.id}-${idx}`} style={{ background: '#fff', padding: '1.2rem', marginBottom: '1.2rem', borderRadius: '12px', boxShadow: '0 3px 12px rgba(0,0,0,0.08)', border: '1px solid #e5e7eb' }}>
               
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1.4rem', flex: 1 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px', textAlign: 'left' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1.4rem', flex: '1 1 320px', flexWrap: 'wrap' }}>
                   <img
                     src={vehicleImage}
                     alt={item.name || 'Vehicle'}
@@ -573,17 +759,56 @@ export default function MyBookings() {
                       📋 Vehicle Inspection
                     </button>
                   )}
-                  
-                  {status !== 'confirmed' && status !== 'cancelled' && status !== 'rejected' && (
+
+                  {booking.bookingId && !String(booking.bookingId).startsWith('BKG_') && status !== 'cancelled' && status !== 'rejected' && (
                     <button
-                      onClick={() => handleCancelBooking(item.id, type)}
+                      onClick={() => navigate(`/damage-report/${booking.bookingId}`)}
+                      style={{ padding: '0.6rem 1rem', background: '#ea580c', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '600', marginTop: '5px', fontSize: '0.8rem' }}
+                    >
+                      ⚠️ Report Damage
+                    </button>
+                  )}
+                  
+                  {status === 'pending payment' && booking.bookingId && !String(booking.bookingId).startsWith('BKG_') && (
+                    <button
+                      onClick={() =>
+                        navigate('/payment', {
+                          state: {
+                            booking: {
+                              bookingId: booking.bookingId,
+                              userEmail: booking.userEmail,
+                              userName: booking.userName,
+                              vehicleId: item.id,
+                              vehicleName: item.name,
+                              vehicleType: type,
+                              image: vehicleImage,
+                              startDate: booking.startDate,
+                              endDate: booking.endDate,
+                              totalDays: booking.totalDays,
+                              ratePerDay: booking.ratePerDay,
+                              totalAmount: booking.totalAmount,
+                              pickupLocation: booking.pickupLocation,
+                              status: booking.status,
+                            },
+                          },
+                        })
+                      }
+                      style={{ padding: '0.6rem 1rem', background: '#16a34a', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', marginTop: '5px', fontSize: '0.8rem' }}
+                    >
+                      💳 Complete Payment
+                    </button>
+                  )}
+
+                  {status !== 'confirmed' && status !== 'cancelled' && status !== 'rejected' && status !== 'completed' && (
+                    <button
+                      onClick={() => handleCancelBooking(item)}
                       style={{ padding: '0.6rem 1rem', background: '#dc3545', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '600', marginTop: '5px' }}
                     >
                       Cancel Booking
                     </button>
                   )}
 
-                  {/* ⭐ RATE VEHICLE BUTTON — sirf confirmed bookings par */}
+                  {/* ⭐ RATE VEHICLE BUTTON — only for confirmed bookings */}
                   {status === 'confirmed' && (
                     <button
                       onClick={() => openLiveTrip({ bookingId: booking.bookingId, vehicleName: item.name })}
@@ -617,7 +842,7 @@ export default function MyBookings() {
                     </button>
                   )}
 
-                  {/* 📅 EXTEND BOOKING BUTTON — sirf confirmed bookings par */}
+                  {/* 📅 EXTEND BOOKING BUTTON — only for confirmed bookings */}
                   {status === 'confirmed' && (
                     <button
                       onClick={() => {

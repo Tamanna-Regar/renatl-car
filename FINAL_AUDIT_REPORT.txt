@@ -1,0 +1,213 @@
+================================================================================
+RENTEASY (rental-car) - FINAL SECURITY & BUILD AUDIT REPORT
+Generated: 2026-12-03 20:14:32 +05:30
+Archive Audited: D:\rental-car\RentEasy_Final_Clean.zip
+================================================================================
+
+1. EXECUTIVE SUMMARY & INTEGRITY CHECK
+--------------------------------------------------------------------------------
+- Archive Path      : D:\rental-car\RentEasy_Final_Clean.zip
+- Archive Size      : 9,931,073 bytes (9.47 MB)
+- Total Entries     : 84 files
+- ZIP Integrity     : PASSED (zipfile.ZipFile.testzip() CRC check OK; 0 corrupt entries)
+- Upload / Remote   : Archive was NOT uploaded anywhere; local-only artifact.
+
+
+2. EXCLUSION VERIFICATION (ABSENCE OF SECRETS, BUILD & CACHE ARTIFACTS)
+--------------------------------------------------------------------------------
+Verified via zipfile.ZipFile.namelist() inspection of RentEasy_Final_Clean.zip:
+- Real .env / server/.env files     : 0 matches (ABSENT)
+- .git/ repository metadata         : 0 matches (ABSENT)
+- node_modules/                     : 0 matches (ABSENT)
+- venv/ / server/venv/              : 0 matches (ABSENT)
+- dist/ / dist-ssr/ build outputs   : 0 matches (ABSENT)
+- __pycache__/ directories          : 0 matches (ABSENT)
+- .pyc / .pyo compiled Python files : 0 matches (ABSENT)
+- Nested .zip archives              : 0 matches (ABSENT)
+- Uploaded user files (uploads/*)   : 0 user uploads (only server/uploads/.gitkeep)
+
+
+3. CREDENTIAL & SECRET SCAN ACROSS ALL ZIP FILES
+--------------------------------------------------------------------------------
+Scanned all text files inside RentEasy_Final_Clean.zip (excluding binary images)
+plus checked git rev-list --all (152 rewritten local commits):
+- MongoDB Atlas URIs with non-placeholder credentials : 0 matches
+- Stripe secret keys (sk_test_51... / sk_live_51...)   : 0 matches
+- Stripe publishable keys (pk_test_51... / pk_live_51): 0 matches
+- Stripe webhook secrets (whsec_...)                  : 0 matches
+- Exposed AUTH_SECRET / JWT_SECRET hex values         : 0 matches
+- Hardcoded default admin password ("admin123")       : 0 matches in ZIP / HEAD
+- Non-empty SMTP passwords                            : 0 matches
+- .env.example & server/.env.example                  : Placeholders only
+- .gitignore                                          : Excludes .env, *.env,
+  .env.*, node_modules, dist, __pycache__/, *.py[cod], venv/, *.zip, and
+  server/uploads/*.
+
+
+4. FRONTEND LINT & BUILD RESULTS (EXACT OBSERVED RUNS)
+--------------------------------------------------------------------------------
+- Dependencies (`npm ls --depth=0`): All 15 dependencies resolved cleanly after
+  `npm install --prefer-offline` (note: earlier `npm ci` hit EPERM unlinking
+  `@rolldown/binding-win32-x64-msvc` locked by a running host Vite process).
+- Lint (`npm run lint` -> `oxlint`):
+  - Exit Code: 0
+  - Result   : 0 errors, 30 warnings across 38 files (32ms)
+  - Warning breakdown: Non-blocking unused catch parameters, `react-hooks/
+    exhaustive-deps` in Home.jsx and Wallet.jsx, unused `handleLogout` in
+    Profile.jsx, unused `fleetHealthSummary` prop in VehiclesTab.jsx, and
+    `react/only-export-components` helper exports in Cars.jsx and Bikes.jsx.
+- Production Build (`npm run build` -> `vite build` v8.2.1):
+  - Exit Code: 0
+  - Result   : Built in 1.49s (2467 modules transformed into dist/)
+  - Note     : Vite chunk-size notice on AdminDashboard-DOdJv6TU.js (529.13 kB).
+
+
+5. BACKEND ENVIRONMENT, COMPILATION & TEST RESULTS (EXACT OBSERVED RUNS)
+--------------------------------------------------------------------------------
+- Python Environment: D:\rental-car\server\venv\Scripts\python.exe (Python 3.13)
+- Dependencies Installed: `pip install -r server/requirements.txt` (UTF-8, 11
+  direct packages) succeeded inside `server/venv`.
+- Syntax Compilation (`py_compile` across 15 backend & test Python files):
+  - Exit Code: 0 (0 syntax errors)
+- Automated Backend Test Suite:
+  Command: .\server\venv\Scripts\python.exe -u -m unittest discover -s server -p "test_*.py" -v
+  - Exit Code: 0
+  - Total    : 8 test methods (Ran 8 tests in 13.980s -> OK)
+  - Passed   : 8
+  - Failed   : 0
+  - Suites   :
+    1) test_e2e_booking_payment.py (5 tests):
+       - test_01_registration_login_and_session_token
+       - test_02_availability_double_booking_and_cancel_release
+       - test_03_booking_extension_updates_dates_price_and_blocks_overlaps
+       - test_04_promo_codes_valid_and_invalid
+       - test_05_payment_security_success_failure_refund_and_wallet
+    2) test_e2e_security_admin_features.py (3 tests):
+       - test_01_registration_validation_hashing_rbac_and_uploads
+       - test_02_admin_vehicle_crud_kyc_maintenance_analytics_and_incidents
+       - test_03_extra_features_inspection_damage_geofence_sos_reviews_corp_mkt_recs_fraud
+  - Scope Caveat: Tests exercise the real FastAPI ASGI app (`main.app`),
+    routers, Pydantic validation, auth/hashing, pricing, and wallet utilities
+    using an in-memory fake async MongoDB collection harness inside an offline
+    sandbox; live MongoDB Atlas I/O and live Stripe network API calls were not
+    executed in the test suite.
+
+
+6. REMAINING ERRORS, LIMITATIONS & MANUAL ACTIONS REQUIRED
+--------------------------------------------------------------------------------
+- Real Credentials Needed Outside the Clean ZIP:
+  1) Stripe test checkout is blocked until real test keys are added locally to
+     root `.env` (`VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...`) and `server/.env`
+     (`STRIPE_SECRET_KEY=sk_test_...`); otherwise `/api/create-payment-intent`
+     returns mock `pi_mock_secret_*` and Payment.jsx shows a configuration prompt.
+  2) Email OTP uses local dev preview mode (`dev_otp` in response and UI Fill
+     OTP banner) until `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASSWORD` are set in
+     `server/.env`.
+- GitHub Remote History & Credential Rotation:
+  - Local Git history was cleaned (`152` commits rewritten; stale remote refs
+    pruned locally), and changes were NOT pushed to GitHub. GitHub `origin/main`
+    still retains earlier exposed MongoDB/Stripe credentials until you rotate
+    those credentials (MongoDB Atlas user password & Stripe test keys) and run
+    `git push --force origin main` if desired.
+- Existing MongoDB Admin Password:
+  - Hardcoded `"admin123"` auto-reset was removed from code (`database.py` and
+    `reset_admin.py`). Update your existing Atlas admin password via Admin
+    Dashboard -> Settings -> Admin Account Security or `python reset_admin.py`.
+- Live Manual Walkthrough Pending:
+  - Interactive browser console verification (desktop + mobile) with live
+    MongoDB Atlas + running FastAPI (`uvicorn main:app --reload --port 8000`)
+    + Vite (`npm run dev`), and populating `db.vehicles` if you want backend-only
+    vehicle catalogs (Cars.jsx and Bikes.jsx keep built-in catalog lists as
+    client fallback).
+- Minor Non-Blocking Code Quality Warnings:
+  - Backend logs Python `datetime.utcnow()` DeprecationWarnings on Python 3.13.
+  - Frontend `oxlint` reports 30 non-blocking warnings (0 errors).
+
+
+7. COMPLETE LIST OF ALL 84 FILES IN RentEasy_Final_Clean.zip
+--------------------------------------------------------------------------------
+01. .env.example (195 bytes)
+02. .gitignore (637 bytes)
+03. .oxlintrc.json (231 bytes)
+04. README.md (16688 bytes)
+05. index.html (362 bytes)
+06. package-lock.json (72842 bytes)
+07. package.json (711 bytes)
+08. public/bikes/apache-rr310.jpg (810212 bytes)
+09. public/bikes/apache-rtr160.jpg (785941 bytes)
+10. public/bikes/ather-450x.jpg (763131 bytes)
+11. public/bikes/hero-splendor.jpg (149088 bytes)
+12. public/bikes/honda-activa.jpg (741080 bytes)
+13. public/bikes/ola-s1pro.jpg (720460 bytes)
+14. public/bikes/suzuki-access.jpg (761257 bytes)
+15. public/bikes/suzuki-hayabusa.jpg (750160 bytes)
+16. public/bikes/triumph-speed400.jpg (313112 bytes)
+17. public/bikes/tvs-jupiter.jpg (60135 bytes)
+18. public/bikes/yamaha-mt15.jpg (866007 bytes)
+19. public/cars/hyundai-alcazar.jpg (723177 bytes)
+20. public/cars/kia-carens.jpg (782545 bytes)
+21. public/cars/maruti-ciaz.jpg (769471 bytes)
+22. public/cars/maruti-dzire.jpg (861186 bytes)
+23. public/favicon.svg (9522 bytes)
+24. public/icons.svg (5031 bytes)
+25. server/.env.example (1263 bytes)
+26. server/auth_utils.py (4118 bytes)
+27. server/config.py (1587 bytes)
+28. server/dashboard_routes.py (122 bytes)
+29. server/database.py (2641 bytes)
+30. server/main.py (1753 bytes)
+31. server/pricing_utils.py (10878 bytes)
+32. server/requirements.txt (195 bytes)
+33. server/reset_admin.py (2077 bytes)
+34. server/routers/__init__.py (18 bytes)
+35. server/routers/admin.py (18540 bytes)
+36. server/routers/auth.py (15150 bytes)
+37. server/routers/bookings.py (31158 bytes)
+38. server/routers/fleet.py (37667 bytes)
+39. server/routers/payments.py (19245 bytes)
+40. server/test_e2e_booking_payment.py (32146 bytes)
+41. server/test_e2e_security_admin_features.py (23531 bytes)
+42. server/uploads/.gitkeep (0 bytes)
+43. server/wallet_utils.py (3792 bytes)
+44. src/App.css (2891 bytes)
+45. src/App.jsx (4209 bytes)
+46. src/assets/hero.png (13057 bytes)
+47. src/components/LiveFleetControlTower.jsx (15158 bytes)
+48. src/components/Navbar.jsx (3799 bytes)
+49. src/components/ProtectedRoute.jsx (558 bytes)
+50. src/components/VehicleQuickViewModal.jsx (17770 bytes)
+51. src/components/admin/AdminSidebar.jsx (4241 bytes)
+52. src/components/admin/BookingHistoryTab.jsx (26934 bytes)
+53. src/components/admin/BookingOrderTab.jsx (14532 bytes)
+54. src/components/admin/BookingStatusTab.jsx (8025 bytes)
+55. src/components/admin/BookingsTab.jsx (7261 bytes)
+56. src/components/admin/CalendarTab.jsx (13222 bytes)
+57. src/components/admin/DamageTab.jsx (517 bytes)
+58. src/components/admin/DashboardTab.jsx (15651 bytes)
+59. src/components/admin/ExtensionsTab.jsx (3104 bytes)
+60. src/components/admin/MaintenanceTab.jsx (5641 bytes)
+61. src/components/admin/OverdueTab.jsx (4661 bytes)
+62. src/components/admin/RevenueTab.jsx (6426 bytes)
+63. src/components/admin/SettingsTab.jsx (14779 bytes)
+64. src/components/admin/UsersTab.jsx (1940 bytes)
+65. src/components/admin/VehiclesTab.jsx (32051 bytes)
+66. src/components/admin/VerificationTab.jsx (5591 bytes)
+67. src/config/api.js (408 bytes)
+68. src/index.css (24691 bytes)
+69. src/main.jsx (229 bytes)
+70. src/pages/AdminDashboard.jsx (42692 bytes)
+71. src/pages/Bikes.jsx (29809 bytes)
+72. src/pages/Booking.jsx (74071 bytes)
+73. src/pages/Cars.jsx (29185 bytes)
+74. src/pages/DamageReport.jsx (5170 bytes)
+75. src/pages/Home.jsx (30400 bytes)
+76. src/pages/Inspection.jsx (9403 bytes)
+77. src/pages/LandingPage.jsx (3862 bytes)
+78. src/pages/Login.jsx (15037 bytes)
+79. src/pages/MyBookings.jsx (44282 bytes)
+80. src/pages/Payment.jsx (21302 bytes)
+81. src/pages/Profile.jsx (33037 bytes)
+82. src/pages/Register.jsx (17254 bytes)
+83. src/pages/Wallet.jsx (11988 bytes)
+84. vite.config.js (161 bytes)
+================================================================================

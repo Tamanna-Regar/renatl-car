@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { User, Lock, Car } from 'lucide-react';
+import API_BASE_URL from '../config/api';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -10,6 +11,16 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
 
   const navigate = useNavigate();
+  const location = useLocation();
+  const rawFrom = location.state?.from;
+  const safeRedirectTo =
+    typeof rawFrom === 'string' &&
+    rawFrom.startsWith('/') &&
+    rawFrom !== '/login' &&
+    rawFrom !== '/register'
+      ? rawFrom
+      : '/';
+  const authNotice = location.state?.authMessage || '';
 
   // LOGIN
   const handleLogin = async (e) => {
@@ -26,11 +37,12 @@ export default function Login() {
       // ADMIN LOGIN
 
       if (
-        loginEmail === 'admin' ||
-        loginEmail === 'admin@ridehub.com'
+        !loginEmail.includes('@') ||
+        loginEmail === 'admin@ridehub.com' ||
+        loginEmail === 'admin@rideeasy.com'
       ) {
         const response = await fetch(
-          'https://renatl-car-ie8p.onrender.com/api/admin/login',
+          `${API_BASE_URL}/api/admin/login`,
           {
             method: 'POST',
             headers: {
@@ -100,7 +112,7 @@ export default function Login() {
       // EXISTING USER LOGIN FROM MONGODB
 
       const response = await fetch(
-        'https://renatl-car-ie8p.onrender.com/api/login',
+        `${API_BASE_URL}/api/login`,
         {
           method: 'POST',
           headers: {
@@ -170,8 +182,8 @@ export default function Login() {
 
         setLoading(false);
 
-        // Existing user goes to home
-        navigate('/');
+        // Existing user goes back to where they came from, or home
+        navigate(safeRedirectTo, { replace: true });
 
         return;
       }
@@ -249,7 +261,7 @@ export default function Login() {
             textAlign: 'center',
           }}
         >
-          RideHub
+          Ride Easy
         </h1>
 
         <p
@@ -319,11 +331,27 @@ export default function Login() {
           <p
             style={{
               color: '#93c5fd',
-              marginBottom: '2rem',
+              marginBottom: authNotice ? '1rem' : '2rem',
             }}
           >
             Please sign in to continue
           </p>
+
+          {authNotice && !error && (
+            <div
+              style={{
+                background: 'rgba(245, 158, 11, 0.15)',
+                border: '1px solid rgba(245, 158, 11, 0.4)',
+                color: '#fde68a',
+                padding: '0.75rem 1rem',
+                borderRadius: '8px',
+                fontSize: '0.88rem',
+                marginBottom: '1.2rem',
+              }}
+            >
+              {authNotice}
+            </div>
+          )}
 
           <form onSubmit={handleLogin}>
             {/* Username / Email */}
@@ -553,7 +581,7 @@ export default function Login() {
                 : 'Login'}
             </button>
 
-            {/* Quick Demo Login Buttons */}
+            {/* Register Navigation */}
 
             <div
               style={{
@@ -561,37 +589,12 @@ export default function Login() {
                 gap: '1rem',
               }}
             >
-              {/* Fill Admin */}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('admin');
-                  setPassword('admin123');
-                  setError('');
-                }}
-                style={{
-                  flex: 1,
-                  padding: '0.85rem',
-                  background: '#1e293b',
-                  color: '#e2e8f0',
-                  border:
-                    '1px solid #334155',
-                  borderRadius: '8px',
-                  fontWeight: '600',
-                  fontSize: '0.9rem',
-                  cursor: 'pointer',
-                }}
-              >
-                Fill Admin
-              </button>
-
               {/* Register */}
 
               <button
                 type="button"
                 onClick={() =>
-                  navigate('/register')
+                  navigate('/register', { state: location.state })
                 }
                 style={{
                   flex: 1,
@@ -619,7 +622,7 @@ export default function Login() {
               marginTop: '2.5rem',
             }}
           >
-            © 2026 RideHub — Car &amp;
+            © 2026 Ride Easy — Car &amp;
             Bike Rentals
           </p>
         </div>

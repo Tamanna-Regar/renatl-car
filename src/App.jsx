@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import {
   BrowserRouter,
   Routes,
@@ -9,23 +9,23 @@ import {
 import Navbar from './components/Navbar';
 import ProtectedRoute from './components/ProtectedRoute';
 
-import Home from './pages/home';
-import Cars from './pages/cars';
+import Home from './pages/Home';
+import LandingPage from './pages/LandingPage';
+import Cars from './pages/Cars';
 import Bikes from './pages/Bikes';
 
 import Login from './pages/Login';
 import Register from './pages/Register';
 
-import Booking from './pages/Booking';
-import Payment from './pages/payment';
-
 import MyBookings from './pages/MyBookings';
 import Profile from './pages/Profile';
 import Wallet from './pages/Wallet';
-import DamageReport from './pages/DamageReport';
-import Inspection from './pages/Inspection';
 
-import AdminDashboard from './pages/AdminDashboard';
+const Booking = lazy(() => import('./pages/Booking'));
+const Payment = lazy(() => import('./pages/Payment'));
+const DamageReport = lazy(() => import('./pages/DamageReport'));
+const Inspection = lazy(() => import('./pages/Inspection'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 
 function Layout() {
   const location = useLocation();
@@ -46,33 +46,65 @@ function Layout() {
       {showNavbar && <Navbar />}
 
       <div style={{ flex: 1 }}>
-        <Routes>
+        <Suspense
+          fallback={
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                minHeight: '60vh',
+                color: '#94a3b8',
+                fontSize: '1.1rem',
+              }}
+            >
+              Loading...
+            </div>
+          }
+        >
+          <Routes>
 
           {/* HOME */}
           <Route
             path="/"
-            element={<Home />}
+            element={
+              <ProtectedRoute requiredRole="user">
+                <Home />
+              </ProtectedRoute>
+            }
           />
 
           <Route
             path="/home"
-            element={<Home />}
+            element={
+              <ProtectedRoute requiredRole="user">
+                <Home />
+              </ProtectedRoute>
+            }
           />
 
           <Route
             path="/landing"
-            element={<Home />}
+            element={<LandingPage />}
           />
 
           {/* VEHICLES */}
           <Route
             path="/cars"
-            element={<Cars />}
+            element={
+              <ProtectedRoute requiredRole="user">
+                <Cars />
+              </ProtectedRoute>
+            }
           />
 
           <Route
             path="/bikes"
-            element={<Bikes />}
+            element={
+              <ProtectedRoute requiredRole="user">
+                <Bikes />
+              </ProtectedRoute>
+            }
           />
 
           {/* AUTH */}
@@ -89,13 +121,21 @@ function Layout() {
           {/* BOOKING */}
           <Route
             path="/booking/:type/:id"
-            element={<Booking />}
+            element={
+              <ProtectedRoute>
+                <Booking />
+              </ProtectedRoute>
+            }
           />
 
           {/* PAYMENT */}
           <Route
             path="/payment"
-            element={<Payment />}
+            element={
+              <ProtectedRoute>
+                <Payment />
+              </ProtectedRoute>
+            }
           />
 
           {/* MY BOOKINGS */}
@@ -157,7 +197,8 @@ function Layout() {
             }
           />
 
-        </Routes>
+          </Routes>
+        </Suspense>
       </div>
     </div>
   );

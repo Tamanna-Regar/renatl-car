@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
+import API_BASE_URL from '../config/api';
 
 export default function Register() {
   const [formData, setFormData] = useState({
@@ -11,22 +12,115 @@ export default function Register() {
     confirmPassword: '',
   });
 
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpStatus, setOtpStatus] = useState('');
+  const [devOtpPreview, setDevOtpPreview] = useState('');
+  const [resendSeconds, setResendSeconds] = useState(0);
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = setTimeout(() => setResendSeconds((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendSeconds]);
 
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+    const { name, value } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+    if (name === 'email') {
+      setOtp('');
+      setOtpSent(false);
+      setOtpVerified(false);
+      setOtpStatus('');
+      setDevOtpPreview('');
+    }
+  };
+
+  const handleSendOtp = async () => {
+    setError('');
+    setOtpStatus('');
+    const cleanEmail = formData.email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address before requesting OTP.');
+      return;
+    }
+
+    setOtpLoading(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: cleanEmail,
+          name: formData.name.trim(),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || 'Unable to send OTP.');
+      }
+      setOtpSent(true);
+      setOtpVerified(false);
+      setResendSeconds(30);
+      setDevOtpPreview(data.dev_otp ? String(data.dev_otp) : '');
+      setOtpStatus(data.message || `OTP sent to ${cleanEmail}.`);
+    } catch (err) {
+      setError(err.message || 'Failed to send OTP.');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setError('');
+    const cleanEmail = formData.email.trim().toLowerCase();
+    const cleanOtp = otp.trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setError('Please enter the 6-digit OTP code.');
+      return;
+    }
+
+    setOtpLoading(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, otp: cleanOtp }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || 'Invalid OTP code.');
+      }
+      setOtpVerified(true);
+      setDevOtpPreview('');
+      setOtpStatus('Email verified successfully!');
+    } catch (err) {
+      setError(err.message || 'OTP verification failed.');
+    } finally {
+      setOtpLoading(false);
+    }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     setError('');
+
+    if (!otpVerified) {
+      setError('Please verify your email address with the OTP code before registering.');
+      return;
+    }
 
     // Password check
     if (formData.password !== formData.confirmPassword) {
@@ -40,7 +134,7 @@ export default function Register() {
        // REGISTER USER IN MONGODB
 
       const response = await fetch(
-        'https://renatl-car-ie8p.onrender.com/api/register',
+        `${API_BASE_URL}/api/register`,
         {
           method: 'POST',
           headers: {
@@ -52,6 +146,7 @@ export default function Register() {
             phone: formData.phone.trim(),
             licenseNo: formData.licenseNo.trim(),
             password: formData.password,
+            otp: otp.trim(),
           }),
         }
       );
@@ -82,8 +177,8 @@ export default function Register() {
         confirmPassword: '',
       });
 
-      // Go to login
-      navigate('/login');
+      // Go to login (preserving any return path)
+      navigate('/login', { state: location.state });
 
     } catch (error) {
       console.error(
@@ -118,7 +213,10 @@ export default function Register() {
           borderRadius: '10px',
           boxShadow:
             '0 4px 12px rgba(0,0,0,0.1)',
-          width: '380px',
+          width: '100%',
+          maxWidth: '410px',
+          boxSizing: 'border-box',
+          textAlign: 'left',
         }}
       >
         <h2
@@ -184,7 +282,7 @@ export default function Register() {
             />
           </div>
 
-          {/* Email */}
+          {/* Email + OTP Verification */}
           <div>
             <label
               style={{
@@ -198,22 +296,138 @@ export default function Register() {
               Email Address
             </label>
 
-            <input
-              type="email"
-              name="email"
-              placeholder="Enter your email"
-              value={formData.email}
-              onChange={handleChange}
-              style={{
-                width: '100%',
-                padding: '10px',
-                borderRadius: '6px',
-                border:
-                  '1px solid #d1d5db',
-                boxSizing: 'border-box',
-              }}
-              required
-            />
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <input
+                type="email"
+                name="email"
+                placeholder="Enter your email"
+                value={formData.email}
+                onChange={handleChange}
+                style={{
+                  flex: 1,
+                  padding: '10px',
+                  borderRadius: '6px',
+                  border: '1px solid #d1d5db',
+                  boxSizing: 'border-box',
+                }}
+                required
+              />
+              <button
+                type="button"
+                onClick={handleSendOtp}
+                disabled={otpLoading || otpVerified || resendSeconds > 0}
+                style={{
+                  padding: '0 12px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: otpVerified ? '#16a34a' : '#2563eb',
+                  color: '#fff',
+                  fontSize: '0.78rem',
+                  fontWeight: 'bold',
+                  whiteSpace: 'nowrap',
+                  cursor: otpLoading || otpVerified || resendSeconds > 0 ? 'not-allowed' : 'pointer',
+                  opacity: otpLoading || resendSeconds > 0 ? 0.7 : 1,
+                }}
+              >
+                {otpVerified
+                  ? 'Verified'
+                  : resendSeconds > 0
+                  ? `Resend (${resendSeconds}s)`
+                  : otpSent
+                  ? 'Resend OTP'
+                  : 'Send OTP'}
+              </button>
+            </div>
+
+            {otpSent && !otpVerified && (
+              <div style={{ marginTop: '8px', display: 'flex', gap: '8px' }}>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Enter 6-digit OTP"
+                  style={{
+                    flex: 1,
+                    padding: '9px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #93c5fd',
+                    boxSizing: 'border-box',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleVerifyOtp}
+                  disabled={otpLoading}
+                  style={{
+                    padding: '0 14px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: '#0f766e',
+                    color: '#fff',
+                    fontSize: '0.78rem',
+                    fontWeight: 'bold',
+                    cursor: otpLoading ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Verify OTP
+                </button>
+              </div>
+            )}
+
+            {devOtpPreview && !otpVerified && (
+              <div
+                style={{
+                  marginTop: '8px',
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e40af',
+                  fontSize: '0.8rem',
+                  fontWeight: '600',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                }}
+              >
+                <span>Test OTP (Local Dev): <strong>{devOtpPreview}</strong></span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtp(devOtpPreview);
+                    setError('');
+                  }}
+                  style={{
+                    border: 'none',
+                    background: '#2563eb',
+                    color: '#fff',
+                    borderRadius: '4px',
+                    padding: '4px 8px',
+                    fontSize: '0.72rem',
+                    fontWeight: 'bold',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Fill OTP
+                </button>
+              </div>
+            )}
+
+            {otpStatus && (
+              <p
+                style={{
+                  margin: '6px 0 0',
+                  fontSize: '0.78rem',
+                  color: otpVerified ? '#15803d' : '#1d4ed8',
+                  fontWeight: '600',
+                }}
+              >
+                {otpStatus}
+              </p>
+            )}
           </div>
 
           {/* Phone */}
@@ -380,6 +594,7 @@ export default function Register() {
 
           <Link
             to="/login"
+            state={location.state}
             style={{
               color: '#2563eb',
               textDecoration: 'none',
